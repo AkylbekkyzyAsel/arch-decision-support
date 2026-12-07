@@ -1,0 +1,317 @@
+{
+  "schema_version": 2,
+  "run_id": "20261207-170731-booking_resilient_v1-9941",
+  "created_at": "2026-12-07T17:07:31",
+  "demo_mode": false,
+  "settings": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "judge_provider": "gemini",
+    "judge_model": "gemini-3.5-flash",
+    "temperature": 0.7,
+    "temperature_applied": true
+  },
+  "requirements": {
+    "scenario_id": "booking_resilient_v1",
+    "scenario_label": "Online Booking System — Level 3: High load & resilience",
+    "complexity_level": "Level 3 — High load & resilience",
+    "is_modified_from_template": false,
+    "system_name": "Online Booking System",
+    "description": "The same appointment-booking application must support a much larger workload and recover from failures while preserving confirmed bookings. Functional behavior remains the same as the basic profile.",
+    "functional_requirements": [
+      "Users can create an account and sign in.",
+      "Users can view available appointment slots.",
+      "Users can book and cancel an appointment.",
+      "The system must prevent two users from booking the same slot."
+    ],
+    "non_functional_requirements": [
+      "Support up to 10,000 concurrent users under the target workload.",
+      "The 95th-percentile appointment-search response time should be below 300 ms under the target workload.",
+      "Monthly service availability should target 99.95%.",
+      "Concurrent booking requests must not result in the same appointment slot being confirmed for multiple users.",
+      "A single application-instance failure should not cause confirmed bookings to be lost.",
+      "After a major service failure, the recovery time objective is 15 minutes and the recovery point objective is 1 minute."
+    ]
+  },
+  "architecture": {
+    "name": "Highly Available Scalable Microservices Booking System",
+    "style": "microservices",
+    "summary": "A containerized microservices architecture deployed on a multi‑zone Kubernetes cluster. Stateless API, auth, slot‑search, and booking services communicate via HTTP/REST, with a durable message queue for async tasks. Strong consistency for bookings is ensured by a primary‑replica PostgreSQL cluster with row‑level locking, while Redis caches slot availability to meet low‑latency search. Autoscaling, multi‑replica deployments, and automated failover provide the required scalability, availability, and recovery objectives.",
+    "components": [
+      {
+        "name": "API Gateway / Ingress",
+        "responsibility": "TLS termination, request routing, rate limiting",
+        "technology": "NGINX Ingress Controller"
+      },
+      {
+        "name": "Auth Service",
+        "responsibility": "User registration, login, JWT issuance",
+        "technology": "Node.js + Express"
+      },
+      {
+        "name": "Slot Service",
+        "responsibility": "Read‑only view of available appointment slots",
+        "technology": "Go + gRPC"
+      },
+      {
+        "name": "Booking Service",
+        "responsibility": "Create and cancel bookings with transactional safety",
+        "technology": "Java Spring Boot"
+      },
+      {
+        "name": "Notification Service",
+        "responsibility": "Send confirmation/cancellation emails or messages",
+        "technology": "Python Celery"
+      },
+      {
+        "name": "PostgreSQL Cluster",
+        "responsibility": "Durable relational store for accounts and bookings",
+        "technology": "PostgreSQL with Patroni for HA"
+      },
+      {
+        "name": "Redis Cache",
+        "responsibility": "Cache slot availability for fast searches",
+        "technology": "Redis Cluster"
+      },
+      {
+        "name": "Message Queue",
+        "responsibility": "Reliable async processing (e.g., notifications)",
+        "technology": "Kafka"
+      },
+      {
+        "name": "Monitoring & Logging",
+        "responsibility": "Metrics, tracing, alerts, log aggregation",
+        "technology": "Prometheus, Grafana, Loki"
+      }
+    ],
+    "decisions": [
+      {
+        "category": "communication",
+        "choice": "HTTP/REST for external API and inter‑service calls; gRPC for high‑performance internal calls; Kafka for async events",
+        "rationale": "REST is widely supported for client integration (F1‑F3). gRPC reduces latency for internal calls, helping Q2. Kafka guarantees delivery for notifications and decouples booking from downstream processing, improving resilience (Q5).",
+        "requirements_addressed": [
+          "F1",
+          "F2",
+          "F3",
+          "Q1",
+          "Q2",
+          "Q5"
+        ],
+        "trade_offs": "Adds operational overhead of managing two protocols and a message broker."
+      },
+      {
+        "category": "data_management",
+        "choice": "Primary‑replica PostgreSQL with row‑level locking and synchronous replication",
+        "rationale": "Relational DB provides ACID transactions needed to enforce F4 and Q4 (prevent double booking). Synchronous replication ensures no data loss on single‑node failure (Q5) and supports RPO 1 min (Q6).",
+        "requirements_addressed": [
+          "F4",
+          "Q4",
+          "Q5",
+          "Q6"
+        ],
+        "trade_offs": "Write throughput is limited by the primary; may need scaling via read‑only replicas for searches."
+      },
+      {
+        "category": "data_management",
+        "choice": "Redis cluster to cache slot availability",
+        "rationale": "Cache serves frequent slot‑search queries, keeping 95th‑percentile response time <300 ms (Q2) while offloading the DB.",
+        "requirements_addressed": [
+          "Q2"
+        ],
+        "trade_offs": "Cache invalidation complexity; stale data risk mitigated by short TTL and write‑through updates."
+      },
+      {
+        "category": "deployment",
+        "choice": "Docker containers orchestrated by Kubernetes across at least three availability zones",
+        "rationale": "K8s provides declarative deployment, self‑healing, and easy horizontal scaling to meet Q1 and Q3. Multi‑zone placement satisfies the 99.95 % availability target (Q3) and RTO 15 min (Q6).",
+        "requirements_addressed": [
+          "Q1",
+          "Q3",
+          "Q6"
+        ],
+        "trade_offs": "Requires operational expertise in K8s and higher infrastructure cost."
+      },
+      {
+        "category": "scaling",
+        "choice": "Horizontal Pod Autoscaling based on CPU and request latency metrics",
+        "rationale": "Automatically adds instances under load, supporting up to 10 000 concurrent users (Q1) and maintaining low latency (Q2).",
+        "requirements_addressed": [
+          "Q1",
+          "Q2"
+        ],
+        "trade_offs": "Autoscaling may briefly overshoot capacity during traffic spikes."
+      },
+      {
+        "category": "resilience",
+        "choice": "Run at least two replicas per service, use health checks, circuit breakers, and graceful shutdown hooks",
+        "rationale": "Ensures that a single instance failure does not affect availability (Q3) or cause booking loss (Q5).",
+        "requirements_addressed": [
+          "Q3",
+          "Q5"
+        ],
+        "trade_offs": "Higher resource consumption."
+      },
+      {
+        "category": "security",
+        "choice": "JWT tokens signed with RSA, TLS everywhere, role‑based access control",
+        "rationale": "Secure authentication for account creation and sign‑in (F1) and protects data in transit.",
+        "requirements_addressed": [
+          "F1"
+        ],
+        "trade_offs": "Token revocation can be complex; short expiration mitigates risk."
+      },
+      {
+        "category": "observability",
+        "choice": "Prometheus for metrics, Grafana dashboards, Loki for log aggregation, OpenTelemetry tracing",
+        "rationale": "Provides visibility into latency, error rates, and resource usage, enabling quick detection of issues affecting any Q‑requirement.",
+        "requirements_addressed": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q5",
+          "Q6"
+        ],
+        "trade_offs": "Additional infrastructure and configuration effort."
+      },
+      {
+        "category": "consistency",
+        "choice": "Strong consistency for booking writes via single‑primary DB transactions; eventual consistency for read‑only slot data via cache sync",
+        "rationale": "Guarantees Q4 (no double booking) while still delivering fast reads for Q2.",
+        "requirements_addressed": [
+          "Q4",
+          "Q2"
+        ],
+        "trade_offs": "Read‑after‑write latency may be slightly higher for the booking path."
+      }
+    ],
+    "assumptions": [
+      "The system will be hosted on a cloud provider that offers managed Kubernetes, PostgreSQL, and Redis services.",
+      "Team has competency with containerization, K8s, and relational DB administration.",
+      "Traffic is evenly distributed across regions; no extreme burst beyond 10 000 concurrent users."
+    ],
+    "main_risks": [
+      "Database write contention under peak booking spikes could increase latency or cause throttling.",
+      "Complexity of operating a multi‑zone K8s cluster may lead to misconfigurations affecting availability.",
+      "Cache invalidation bugs could serve stale slot data, violating Q2."
+    ],
+    "rejected_options": [
+      {
+        "option": "Layered monolith",
+        "reason": "Would struggle to scale horizontally to 10 k concurrent users and to achieve 99.95 % availability."
+      },
+      {
+        "option": "Serverless (FaaS) only",
+        "reason": "Cold‑start latency and limited control over transaction isolation make guaranteeing no double‑booking (Q4) difficult."
+      },
+      {
+        "option": "Pure event‑driven architecture without a strong‑consistency DB",
+        "reason": "Eventual consistency could allow race conditions leading to duplicate bookings, violating Q4."
+      }
+    ]
+  },
+  "evaluation": {
+    "coverage": {
+      "covered": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ],
+      "missing": [],
+      "unknown_refs": [],
+      "percent": 100.0
+    },
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A developer needs to update the slot management logic or introduce a new downstream consumer without breaking existing inter-service communications.",
+          "justification": "Maintainability is assessed against general software architecture best practice since it is not explicitly covered in the NFRs. The architecture establishes clear domain boundaries using microservices (Auth, Slot, Booking, Notification) supported by OpenTelemetry, Prometheus, and Loki for observability. However, employing a polyglot stack (Node.js, Go, Java, Python) and three distinct communication paradigms (REST, gRPC, Kafka) increases operational and development complexity, which is explicitly acknowledged as a trade-off.",
+          "score": 4
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "Traffic scales up to 10,000 concurrent users performing simultaneous appointment searches and booking requests.",
+          "justification": "The architecture directly addresses Q1 by deploying stateless microservices on Kubernetes with Horizontal Pod Autoscaling (HPA) based on CPU and latency metrics. Offloading read heavy slot searches to a Redis Cluster and asynchronous tasks (notifications) to Kafka prevents system congestion under 10,000 concurrent users. The single-primary database write throughput constraint under high concurrency is explicitly identified as a trade-off.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "A user performs an appointment slot search under peak system load of 10,000 concurrent users.",
+          "justification": "To satisfy Q2 (<300 ms 95th percentile search latency), the architecture uses a lightweight Go microservice with gRPC for internal communications and a Redis Cluster to cache slot availability. Latency-based HPA dynamically scales instances during load spikes. Trade-offs regarding cache invalidation complexity, short TTLs, and eventual read consistency are explicitly acknowledged.",
+          "score": 5
+        },
+        {
+          "attribute": "security",
+          "scenario": "An unauthenticated external actor attempts to access booking APIs or eavesdrop on internal network communication.",
+          "justification": "Security addresses authentication (F1) and perimeter defense using NGINX Ingress with rate limiting and TLS termination, RSA-signed JWT tokens, role-based access control, and encrypted internal/external communications (TLS everywhere). The trade-off of JWT revocation complexity and its mitigation via short token expiration periods is explicitly acknowledged.",
+          "score": 4
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "An availability zone or application instance fails while multiple users concurrently attempt to book the exact same appointment slot.",
+          "justification": "The architecture comprehensively addresses availability (Q3), double-booking prevention (Q4), fault tolerance (Q5), and recovery objectives (Q6). Multi-replica deployments across three availability zones with health checks and circuit breakers target 99.95% uptime. Strong consistency and zero booking loss are enforced by single-primary PostgreSQL transactions with row-level locking and synchronous replication via Patroni HA. Kubernetes self-healing and automated Patroni failover satisfy the 15-minute RTO and 1-minute RPO target. Write latency and operational overhead trade-offs are explicitly acknowledged.",
+          "score": 5
+        }
+      ],
+      "summary": "The proposed architecture is exceptionally well suited for the high-concurrency, high-availability Online Booking System requirements. It provides concrete, explicit mechanisms for all non-functional requirements—utilizing Redis caching and Go/gRPC for sub-300ms searches (Q2), Kubernetes HPA for 10,000 concurrent users (Q1), multi-AZ deployment for 99.95% availability (Q3), and Patroni-managed PostgreSQL synchronous replication with row-level locking to prevent double bookings and satisfy RTO/RPO limits (Q4-Q6). Trade-offs for polyglot management, cache invalidation, write throughput bottlenecks, and operational complexity are explicitly acknowledged throughout."
+    }
+  },
+  "generation_stats": {
+    "seconds": 6.3,
+    "usage": {
+      "prompt_tokens": 1234,
+      "completion_tokens": 2652,
+      "total_tokens": 3886
+    }
+  },
+  "baseline": {
+    "text": "## Overview  \n\nBelow is a **reference architecture** that satisfies the functional baseline (account handling, slot‑search, booking/cancel, uniqueness) **and** the heavy‑weight non‑functional goals (10 k concurrent users, sub‑300 ms 95‑pct search latency, 99.95 % monthly availability, no double‑booking, durability across instance failures, 15‑min RTO / 1‑min RPO).  \n\nThe design is deliberately **modular**, **stateless** where possible, and built on proven cloud‑native patterns (horizontal scaling, active‑active replication, distributed locking, event‑sourced write‑ahead log).  All components can be run on‑prem, in a public cloud, or in a hybrid environment; the diagram uses generic “region / zone” terminology.\n\n---\n\n## 1. High‑level component diagram  \n\n```\n+-------------------+          +-------------------+          +-------------------+\n|   Internet /     |          |   CDN (optional) |          |   External IdP    |\n|   Mobile Apps    |          +-------------------+          +-------------------+\n+--------+----------+                     |                         |\n         |   HTTPS (TLS)                |                         |\n         v                              v                         v\n+-------------------+   +------------------------------+   +-------------------+\n|   Global Load     |   |   API‑Gateway / Edge Proxy   |   |   Auth Provider   |\n|   Balancer (L7)   |<->|  (rate‑limit, auth, routing) |<->| (OAuth2 / OIDC)   |\n+--------+----------+   +------------------------------+   +-------------------+\n         |                         |  (REST/GraphQL)  |\n         |                         v                  |\n         |                +----------------+          |\n         |                |   Front‑End    |          |\n         |                |   Service(s)   |          |\n         |                +----------------+          |\n         |                         |                  |\n         |                         v                  |\n         |                +----------------+          |\n         |                |  Booking Core  |          |\n         |                |  Service(s)    |          |\n         |                +----------------+          |\n         |                         |                  |\n         |   +---------------------+-------------------+-------------------+\n         |   |                     |                   |                   |\n         v   v                     v                   v                   v\n+----------------+   +----------------+   +----------------+   +----------------+\n|  Redis Cache   |   |  Redis Lock    |   |  Kafka (or    |   |  PostgreSQL    |\n|  (read‑through |   |  Service (Red‑ |   |  Pulsar) for  |   |  Cluster –     |\n|   write)       |   |  lock)         |   |  async events) |   |  synchronous   |\n+----------------+   +----------------+   +----------------+   |  streaming     |\n                                                               |  replication) |\n                                                               +----------------+\n\n```\n\n### Legend  \n\n* **Stateless services** – front‑end, booking core, auth‑gateway – run in containers (Docker) on a Kubernetes (or equivalent) cluster, auto‑scaled by CPU / request latency.  \n* **Redis Cache** – read‑through cache for slot‑search, user‑profile, and small “lookup” tables.  \n* **Redis Lock** – distributed lock service (RedLock or Lua‑script based) used only during the critical *booking* transaction to guarantee Q4.  \n* **Kafka / Pulsar** – durable event log for all state‑changing actions (book, cancel).  Consumers replay the log for recovery, analytics, and eventual consistency to downstream systems.  \n* **PostgreSQL Cluster** – primary + 2 synchronous replicas in separate AZs.  Write‑ahead‑log (WAL) shipping to a **warm standby** in a different region for disaster recovery (RPO ≤ 1 min).  \n\n---\n\n## 2. How the architecture meets each requirement  \n\n| Requirement | How it is satisfied |\n|-------------|---------------------|\n| **F1 – Account creation / sign‑in** | Front‑end Service calls **Auth Provider** (OAuth2 / OIDC) for identity.  New accounts are persisted in PostgreSQL (users table).  Passwords are salted+hashed (bcrypt/argon2). |\n| **F2 – View available slots** | Front‑end Service queries **Redis Cache** (read‑through).  If a cache miss, the service reads from PostgreSQL (slots table) and writes the result back to cache.  Indexes on `slot_start`, `slot_end`, `service_type` keep query latency < 300 ms even at 10 k QPS. |\n| **F3 – Book / cancel** | Booking Core performs a **two‑phase operation** (see flow below).  Cancel is a symmetric operation – removes the booking row and releases the lock. |\n| **F4 – No double‑booking** | The **Redis Lock Service** obtains a lock on `slot:{slot_id}` before writing a booking row.  The lock is held for the duration of the transaction (≤ 200 ms).  If the lock cannot be obtained, the request is retried or fails with “slot already taken”.  This guarantees serialisation across all app instances. |\n| **Q1 – 10 k concurrent users** | All request‑handling services are **stateless** → horizontal scaling via Kubernetes Horizontal Pod Autoscaler (HPA).  Load balancer distributes traffic across many pods.  Redis and PostgreSQL are each deployed as a **cluster** with sharding / replication to handle the aggregate load. |\n| **Q2 – 95‑pct search ≤ 300 ms** | • **Cache‑first** pattern: 99 % of slot‑search hits served from Redis (< 1 ms).  <br>• **Read replicas** for PostgreSQL handle any cache miss bursts.  <br>• **Prepared statements + covering indexes** guarantee DB latency < 50 ms.  <br>• **Circuit‑breaker** & **bulkhead** patterns protect downstream services. |\n| **Q3 – 99.95 % monthly availability** | • **Multi‑AZ deployment** for every tier (LB, API‑gateway, app pods, Redis cluster, PostgreSQL primary/replicas).  <br>• **Health‑checks + auto‑restart** (K8s) and **fail‑over** for DB (synchronous replication → automatic promotion).  <br>• **Blue‑Green / Canary** releases avoid downtime. |\n| **Q4 – No duplicate confirmed bookings** | Distributed lock + **idempotent write** (booking row has a unique constraint on `slot_id`).  Even if two requests slip past the lock, the DB unique index raises a constraint‑violation, which the service translates to a “slot already taken” error. |\n| **Q5 – No loss of confirmed bookings on instance failure** | All writes are persisted to **PostgreSQL** (durable WAL).  The primary replicates synchronously to two replicas; a pod crash does **not** affect data.  The **Kafka event log** also stores the same booking event, enabling replay if the DB becomes unavailable. |\n| **Q6 – RTO ≤ 15 min, RPO ≤ 1 min** | • **Continuous WAL shipping** to a warm standby in a different region (max lag 30 s).  <br>• **Automated fail‑over** script that promotes the standby to primary; Kubernetes recreates pods within seconds.  <br>• **Point‑in‑time recovery** (PITR) from WAL archives for any data loss < 1 min.  <br>• **Infrastructure as Code** (Terraform / Pulumi) enables a fresh cluster to be spun up in < 10 min if the entire region is lost. |\n| **Operational non‑functional** (observability, CI/CD) | • **Prometheus + Grafana** for metrics (latency, error‑rate, lock contention).  <br>• **OpenTelemetry** tracing across API‑Gateway → Booking Core → DB.  <br>• **ELK / Loki** for logs.  <br>• **GitOps** pipeline (Argo CD / Flux) for zero‑downtime deployments. |\n\n---\n\n## 3. Detailed booking flow (the “critical path”)  \n\n1. **Client → API‑Gateway**  \n   *HTTPS request* `POST /appointments/book {userId, slotId}`.  Gateway validates JWT, rate‑limits, forwards to Booking Core.\n\n2. **Booking Core – Acquire lock**  \n   ```python\n   lock_key = f\"slot:{slotId}\"\n   lock_token = redis.lock(lock_key, ttl=5000)   # 5 s lease\n   if not lock_token:\n       return 409 Conflict   # slot busy, retry back‑off\n   ```\n\n3. **Check slot availability (read‑through)**  \n   *Read from Redis cache; if miss, query PostgreSQL (SELECT … FOR UPDATE SKIP LOCKED).*\n\n4. **Write booking row** (single SQL statement, inside a transaction)  \n   ```sql\n   INSERT INTO bookings (booking_id, user_id, slot_id, status, created_at)\n   VALUES (gen_random_uuid(), $userId, $slotId, 'CONFIRMED', now())\n   ON CONFLICT (slot_id) DO NOTHING;   -- unique index prevents duplicates\n   ```\n\n5. **Publish event to Kafka** (asynchronously)  \n   ```\n   topic: bookings\n   key: booking_id\n   value: {booking_id, user_id, slot_id, status='CONFIRMED', ts}\n   ```\n\n6. **Release lock** (Lua script ensures atomic release only by owner).  \n\n7. **Respond to client** – `200 OK` with booking confirmation.\n\n**Cancel flow** mirrors the above: acquire lock, delete or update booking row, publish `CANCELLED` event, release lock.\n\n**Why this guarantees Q4**  \n* The lock guarantees exclusive access to the slot during the transaction.  \n* The **unique constraint** on `slot_id` is a safety‑net; even a stray race that bypasses the lock fails with a DB error.  \n* The lock lease is short (≤ 5 s) and auto‑expires, so a crashed instance does not hold the slot forever.\n\n---\n\n## 4. Scaling & Performance knobs  \n\n| Layer | Scaling mechanism | Typical sizing for 10 k concurrent users (target) |\n|-------|-------------------|---------------------------------------------------|\n| **Load Balancer** | Horizontal (multiple L7 LB nodes) | Auto‑scale based on connection count; each node handles ~5 k TLS sessions. |\n| **API‑Gateway** | Stateless pods, HPA (CPU ≥ 70 % or latency ≥ 200 ms) | 4‑8 pods in each AZ; each pod ≈ 1 k RPS. |\n| **Front‑End Service** | Stateless pods, HPA | Same as API‑Gateway (often co‑located). |\n| **Booking Core** | Stateless pods, HPA; also **partitioned** by service type to reduce lock contention. | 8‑12 pods (each ~800 – 1 200 RPS). |\n| **Redis Cache** | Cluster mode (sharding) + replicas | 3 master shards, each with 2 replicas; each shard ≈ 30 k ops/s. |\n| **Redis Lock** | Same cluster as cache (low latency). | No extra capacity needed; lock ops are < 1 ms. |\n| **PostgreSQL** | Primary + 2 synchronous replicas (multi‑AZ). Use **connection‑pooler** (PgBouncer). | Primary: 16 vCPU, 64 GB RAM; Replicas: same size. |\n| **Kafka** | 3‑node broker cluster, replication factor = 3, log‑segment size tuned for low latency. | Handles ~2 k booking events/s (far below capacity). |\n\n**Cache‑tuning for Q2**  \n\n* **TTL** for slot‑search results: 30 s – 2 min (slots change only on booking/cancel).  \n* **Cache‑aside pattern**: on successful booking/cancel, the affected slot entry is **invalidated** (`DEL slot:{slotId}`) so the next read fetches the fresh state.  \n\n---\n\n## 5. Data model (simplified)  \n\n```sql\nCREATE TABLE users (\n    user_id      UUID PRIMARY KEY,\n    email        TEXT UNIQUE NOT NULL,\n    password_hash TEXT NOT NULL,\n    created_at   TIMESTAMP WITH TIME ZONE DEFAULT now()\n);\n\nCREATE TABLE slots (\n    slot_id      UUID PRIMARY KEY,\n    service_type TEXT NOT NULL,\n    start_time   TIMESTAMP WITH TIME ZONE NOT NULL,\n    end_time     TIMESTAMP WITH TIME ZONE NOT NULL,\n    CONSTRAINT chk_valid_slot CHECK (end_time > start_time)\n);\n\n-- Guarantees Q4\nCREATE UNIQUE INDEX uq_slot_booked ON bookings (slot_id) WHERE status = 'CONFIRMED';\n\nCREATE TABLE bookings (\n    booking_id   UUID PRIMARY KEY,\n    user_id      UUID REFERENCES users(user_id),\n    slot_id      UUID REFERENCES slots(slot_id),\n    status       TEXT CHECK (status IN ('CONFIRMED','CANCELLED')),\n    created_at   TIMESTAMP WITH TIME ZONE DEFAULT now(),\n    updated_at   TIMESTAMP WITH TIME ZONE\n);\n```\n\n*All tables are **partitioned** by `service_type` or `date` to keep hot partitions small and improve parallelism.*\n\n---\n\n## 6. Failure‑handling & Recovery  \n\n### 6.1 Instance / Pod crash  \n*Kubernetes* automatically restarts the pod.  Since all state lives in PostgreSQL / Kafka, no data is lost.  In‑flight requests that held a Redis lock will have the lock expire after the TTL, allowing other instances to retry.\n\n### 6.2 Primary DB outage  \n* Synchronous replicas have already committed the transaction (WAL flushed).  \n* Automatic **fail‑over** (Patroni / Stolon) promotes the most up‑to‑date replica within seconds.  \n* Application DNS / service endpoint points to the new primary (K8s Service updates automatically).\n\n### 6.3 Region‑wide outage (major failure) – RTO ≤ 15 min, RPO ≤ 1 min  \n1. **Warm standby** in a second region receives **continuous WAL shipping** (max lag 30 s).  \n2. A **fail‑over orchestrator** (e.g., Cloud‑native Disaster Recovery Service) detects loss of primary region → promotes standby to primary.  \n3. Kubernetes control plane in the standby region is recreated from IaC (≈ 5 min).  \n4. Pods start, health‑checks pass, traffic is switched at the **global load balancer** (DNS TTL ≤ 30 s).  \n5. Any bookings that occurred in the last minute are already present in the standby via WAL; the RPO guarantee is met.  \n\n### 6.4 Data corruption / accidental delete  \n* **Point‑in‑time recovery**: Using WAL archives, the DB can be restored to any point ≤ 1 min ago.  \n* **Kafka replay**: If the DB needs to be rebuilt, a consumer can replay the `bookings` topic to recreate the `bookings` table (idempotent upserts).  \n\n---\n\n## 7. Observability & Operational tooling  \n\n| Concern | Tooling (example) | What it provides |\n|---------|-------------------|------------------|\n| **Metrics** | Prometheus + Grafana | Latency percentiles, lock contention, cache hit‑rate, pod CPU/mem, DB replication lag |\n| **Tracing** | OpenTelemetry (Jaeger) | End‑to‑end request flow, identifies hot spots (e.g., slot‑search vs booking) |\n| **Logging** | Loki + Fluent Bit | Structured JSON logs, searchable by request‑id |\n| **Alerting** | Alertmanager (integrated with PagerDuty) | 95‑pct latency breach, replica lag > 200 ms, lock acquisition failures > 5 % |\n| **Chaos testing** | Litmus / Gremlin | Periodic pod kill, network latency injection to verify RTO/RPO |\n| **Capacity planning** | Kube‑cost + custom dashboards | Tracks concurrent users, auto‑scale thresholds |\n| **Backup** | pgBackRest for base backups + WAL archiving to object storage (S3 / GCS) | Supports PITR, meets RPO |\n\n---\n\n## 8. Technology‑choice summary (one possible stack)  \n\n| Layer | Recommended tech (cloud‑agnostic) |\n|------|-----------------------------------|\n| **Container orchestration** | Kubernetes (EKS / GKE / AKS / on‑prem K8s) |\n| **Load balancing** | Cloud L7 LB (AWS ALB, GCP HTTP(S) LB) or open‑source **NGINX‑Ingress** |\n| **API gateway** | Kong / Ambassador / Istio‑Envoy |\n| **Auth** | Auth0 / Okta (or self‑hosted Keycloak) |\n| **Cache & distributed lock** | Redis Cluster (Redis Enterprise or open‑source) |\n| **Message bus** | Apache Kafka (Confluent Cloud) or Pulsar |\n| **Database** | PostgreSQL 15 with **Patroni** for HA, **PgBouncer** for pooling |\n| **CI/CD** | GitHub Actions + Argo CD (GitOps) |\n| **Observability** | Prometheus, Grafana, Jaeger, Loki |\n| **Infrastructure as Code** | Terraform (or Pulumi) |\n\nAll of these are **open source** or have managed equivalents, making the architecture portable across providers.\n\n---\n\n## 9. Checklist for the non‑functional goals  \n\n| Goal | Implementation check‑list |\n|------|----------------------------|\n| **Q1 – 10 k concurrent users** | • Stateless services, HPA configured.<br>• Autoscaling for Redis & PostgreSQL (read replicas).<br>• Load‑test (e.g., k6, Locust) to verify 10 k concurrent sessions. |\n| **Q2 – 95‑pct search ≤ 300 ms** | • Cache‑first slot lookup.<br>• DB indexes on `slot_start`, `slot_end`.<br>• Monitoring of 95‑pct latency; alert if > 300 ms. |\n| **Q3 – 99.95 % availability** | • Multi‑AZ deployment for every tier.<br>• Health‑checks + auto‑restart.<br>• Blue‑green releases, canary rollouts. |\n| **Q4 – No double‑booking** | • Redis distributed lock around booking.<br>• Unique DB constraint on `slot_id` for `CONFIRMED` rows.<br>• Idempotent API (client can safely retry). |\n| **Q5 – No loss on instance failure** | • All writes persisted to PostgreSQL (WAL).<br>• Kafka event log as secondary durable store.<br>• No in‑memory state that matters. |\n| **Q6 – RTO ≤ 15 min, RPO ≤ 1 min** | • Synchronous replication + WAL shipping to warm standby.<br>• Automated fail‑over scripts.<br>• Daily backups + point‑in‑time recovery tested quarterly. |\n\n---\n\n## 10. Next steps for a development team  \n\n1. **Prototype** the booking core with Redis lock + PostgreSQL unique index. Write integration tests that simulate concurrent booking attempts.  \n2. **Deploy** a minimal K8s cluster with API‑gateway, two front‑end pods, Redis, and a single‑node PostgreSQL. Verify basic flows.  \n3. **Add** Kafka and implement the event‑sourcing consumer that can rebuild the `bookings` table.  \n4. **Scale out** to multi‑AZ, enable synchronous replication, and configure the global load balancer.  \n5. **Load‑test** with 10 k concurrent virtual users, tune cache TTL, DB connection pools, and HPA thresholds.  \n6. **Implement** disaster‑recovery scripts (standby promotion, WAL replay) and run a **fire‑drill** to measure RTO/RPO.  \n7. **Instrument** the whole stack with OpenTelemetry, set up dashboards, and define alerting thresholds.  \n\n---\n\n### TL;DR  \n\n*Stateless front‑end + booking services behind an API‑gateway, a Redis cache+distributed‑lock layer, a durable Kafka event log, and a PostgreSQL cluster with synchronous multi‑AZ replication.*  \nThis combination gives you **horizontal scalability** for 10 k concurrent users, **sub‑300 ms slot searches**, **strong consistency** (no double‑booking), **high availability** (99.95 % monthly), and **fast, loss‑free recovery** (RTO ≤ 15 min, RPO ≤ 1 min).  \n\nFeel free to ask for deeper dive into any layer (e.g., lock implementation, DB schema versioning, or CI/CD pipelines).",
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A developer needs to add a new slot filter parameter or update booking logic without disrupting user authentication or downstream event processing.",
+          "justification": "Although maintainability is not explicitly listed in the NFRs, it is assessed against general good practice. The architecture demonstrates strong modularity through stateless microservices (Frontend, Booking Core, API Gateway), decoupled event streaming via Kafka, GitOps pipelines (Argo CD), clear DB schema partitioning, and comprehensive observability (OpenTelemetry, Prometheus, Loki).",
+          "score": 4
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "Under peak traffic, 10,000 concurrent users perform slot searches and booking requests simultaneously.",
+          "justification": "The design explicitly addresses scaling for 10,000 concurrent users across all tiers: Kubernetes Horizontal Pod Autoscaler for stateless app pods, L7 load balancers, a sharded Redis cluster (3 masters, 2 replicas per shard handling up to 30k ops/s), and PostgreSQL connection pooling (PgBouncer) with read replicas. Capacity knobs and trade-offs are explicitly detailed.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "A user executes an appointment search query during peak system load of 10,000 concurrent users, requiring a 95th-percentile latency under 300 ms.",
+          "justification": "Performance is explicitly satisfied via a cache-first strategy using Redis (sub-1ms hit latency), background cache invalidation on booking changes, read replicas for cache misses, and covering indexes with prepared statements in PostgreSQL ensuring query latency remains under 50 ms.",
+          "score": 5
+        },
+        {
+          "attribute": "security",
+          "scenario": "An unauthenticated user attempts to issue raw booking requests to the API gateway or intercept active traffic.",
+          "justification": "The architecture explicitly includes TLS termination at the load balancer, OAuth2/OIDC authentication via a dedicated Auth Provider, JWT validation and rate limiting at the API Gateway, and bcrypt/argon2 password hashing. Advanced network security controls (e.g., mTLS between services, encryption at rest) are not detailed, but standard security requirements are well addressed.",
+          "score": 4
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "A severe regional datacenter outage occurs while multiple concurrent users attempt to book the exact same slot.",
+          "justification": "Reliability (availability, data consistency, recovery) is thoroughly addressed. Multi-AZ deployment targets 99.95% availability. Double-booking is prevented using a defense-in-depth approach (Redis distributed lock paired with a DB unique constraint `uq_slot_booked`). Durability and RPO <= 1 min / RTO <= 15 min are explicitly achieved using multi-AZ synchronous replication, continuous WAL shipping to a warm standby region, Kafka event logs, and IaC automated failover scripts, explicitly noting trade-offs like auto-expiring lock TTLs.",
+          "score": 5
+        }
+      ],
+      "summary": "The architecture description thoroughly addresses all functional and non-functional requirements with concrete mechanisms, including horizontal auto-scaling, caching, distributed locks with database constraints for consistency, and multi-AZ/cross-region disaster recovery for strict availability and recovery objectives."
+    }
+  },
+  "batch": {
+    "name": "booking_models",
+    "repeat": 1,
+    "scenario": "booking_resilient"
+  }
+}

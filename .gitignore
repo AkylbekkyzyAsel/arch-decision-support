@@ -1,0 +1,12 @@
+# API keys: never commit or share
+keys
+.env
+
+.venv/
+__pycache__/
+.pytest_cache/
+.idea/
+*.pyc
+
+# Early test batch (its runs were deleted)
+runs/batch/gemini_only/

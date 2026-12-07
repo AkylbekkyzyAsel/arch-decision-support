@@ -1,0 +1,18 @@
+{
+  "id": "booking_basic_users5000_v1",
+  "label": "Online Booking System — Level 1 variant: only concurrent users changed (100 -> 5,000)",
+  "complexity_level": "Level 1 — one-variable variant",
+  "system_name": "Online Booking System",
+  "description": "A small appointment-booking application for one clinic. A simple deployment is acceptable; the main priorities are correct booking behavior and ease of maintenance.",
+  "functional_requirements": [
+    "Users can create an account and sign in.",
+    "Users can view available appointment slots.",
+    "Users can book and cancel an appointment.",
+    "The system must prevent two users from booking the same slot."
+  ],
+  "non_functional_requirements": [
+    "Support approximately 5,000 concurrent users under normal load.",
+    "Appointment search should respond within 2 seconds under the stated load.",
+    "The system should be straightforward for a small team to maintain."
+  ]
+}

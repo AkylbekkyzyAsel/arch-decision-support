@@ -1,0 +1,4 @@
+﻿generator,booking_basic_v1,booking_basic_users5000_v1,booking_growth_v1,booking_resilient_v1
+gemini/gemini-3.5-flash-lite,,,,modular_monolith (4.0)
+groq/openai/gpt-oss-120b,modular_monolith (4.9),modular_monolith (4.5),microservices (4.9),microservices (4.6)
+groq/qwen/qwen3.8-27b,modular_monolith (4.2),,,

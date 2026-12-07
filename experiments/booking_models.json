@@ -1,0 +1,15 @@
+{
+  "name": "booking_models",
+  "_comment": "Three model families on the booking scenarios: 3 complexity levels + scale change, 3 model families, one fixed judge. Resumable: rerun the same command after a quota stop.",
+  "judge": {"provider": "gemini", "model": "gemini-3.5-flash"},
+  "generators": [
+    {"provider": "gemini", "model": "gemini-3.5-flash-lite"},
+    {"provider": "groq", "model": "openai/gpt-oss-120b"},
+    {"provider": "groq", "model": "qwen/qwen3.8-27b"}
+  ],
+  "scenarios": ["booking_basic", "scenarios/booking_basic_users_5000.json", "booking_growth", "booking_resilient"],
+  "repeats": 2,
+  "temperature": 0.7,
+  "baseline": true,
+  "pause_seconds": 5
+}

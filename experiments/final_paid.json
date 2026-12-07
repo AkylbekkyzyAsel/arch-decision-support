@@ -1,0 +1,16 @@
+{
+  "name": "final_paid",
+  "_comment": "Template for the final runs on credits. Estimate first: --dry-run, and look at the token counts of the pilot (runs.csv). One cell = 2 requests (4 with baseline).",
+  "judge": {"provider": "anthropic", "model": "claude-sonnet-5-5"},
+  "generators": [
+    {"provider": "anthropic", "model": "claude-haiku-5-5"},
+    {"provider": "openai", "model": "gpt-5-mini"},
+    {"provider": "gemini", "model": "gemini-3.5-flash"}
+  ],
+  "scenarios": ["booking_basic", "booking_growth", "booking_resilient",
+                "scenarios/booking_basic_users_5000.json", "ecommerce", "notifications"],
+  "repeats": 5,
+  "temperature": 0.7,
+  "baseline": true,
+  "pause_seconds": 1
+}

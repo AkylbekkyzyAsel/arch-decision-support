@@ -1,0 +1,260 @@
+{
+  "schema_version": 2,
+  "run_id": "20261207-171011-booking_basic_v1-2a68",
+  "created_at": "2026-12-07T17:10:11",
+  "demo_mode": false,
+  "settings": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "judge_provider": "gemini",
+    "judge_model": "gemini-3.5-flash",
+    "temperature": 0.7,
+    "temperature_applied": true
+  },
+  "requirements": {
+    "scenario_id": "booking_basic_v1",
+    "scenario_label": "Online Booking System — Level 1: Basic",
+    "complexity_level": "Level 1 — Basic",
+    "is_modified_from_template": false,
+    "system_name": "Online Booking System",
+    "description": "A small appointment-booking application for one clinic. A simple deployment is acceptable; the main priorities are correct booking behavior and ease of maintenance.",
+    "functional_requirements": [
+      "Users can create an account and sign in.",
+      "Users can view available appointment slots.",
+      "Users can book and cancel an appointment.",
+      "The system must prevent two users from booking the same slot."
+    ],
+    "non_functional_requirements": [
+      "Support approximately 100 concurrent users under normal load.",
+      "Appointment search should respond within 2 seconds under the stated load.",
+      "The system should be straightforward for a small team to maintain."
+    ]
+  },
+  "architecture": {
+    "name": "Clinic Appointment Booking - Modular Monolith",
+    "style": "modular_monolith",
+    "summary": "A single‑process application split into clear modules (Web UI, API, Auth, Booking, Data) deployed as one container/VM; uses a relational DB with transactional integrity to guarantee single booking per slot, meeting low concurrency and easy‑maintenance goals.",
+    "components": [
+      {
+        "name": "Web UI",
+        "responsibility": "Render pages, collect user input, call API endpoints",
+        "technology": "React (or server‑side templating)"
+      },
+      {
+        "name": "API Layer",
+        "responsibility": "Expose REST/JSON endpoints for all client actions",
+        "technology": "Node.js/Express or Spring Boot"
+      },
+      {
+        "name": "Auth Module",
+        "responsibility": "Handle registration, login, password hashing, JWT issuance",
+        "technology": "bcrypt, JWT"
+      },
+      {
+        "name": "Booking Module",
+        "responsibility": "Expose slot search, booking, cancellation; enforce F4 via DB constraints and transactional checks",
+        "technology": "Business logic in same service"
+      },
+      {
+        "name": "Database",
+        "responsibility": "Persist users, slots, appointments; enforce uniqueness of (slot_id) for bookings",
+        "technology": "PostgreSQL"
+      }
+    ],
+    "decisions": [
+      {
+        "category": "security",
+        "choice": "Store passwords with bcrypt and issue short‑lived JWTs for API calls",
+        "rationale": "Provides strong credential protection while keeping stateless auth simple for a small team",
+        "requirements_addressed": [
+          "F1"
+        ],
+        "trade_offs": "Adds JWT validation overhead; token revocation is limited"
+      },
+      {
+        "category": "data_management",
+        "choice": "Use PostgreSQL with a UNIQUE constraint on (slot_id) in the appointments table and perform booking inside a SERIALIZABLE transaction",
+        "rationale": "Guarantees F4 (no double booking) at the database level without complex application logic",
+        "requirements_addressed": [
+          "F4",
+          "F3"
+        ],
+        "trade_offs": "Higher isolation level can reduce throughput under extreme load, but Q1 (100 users) is well within capacity"
+      },
+      {
+        "category": "communication",
+        "choice": "RESTful JSON API between Web UI and backend modules",
+        "rationale": "Simple, widely understood, easy to test and maintain; fits Q3 (maintainability)",
+        "requirements_addressed": [
+          "F1",
+          "F2",
+          "F3"
+        ],
+        "trade_offs": "No real‑time push; polling may be needed for slot updates"
+      },
+      {
+        "category": "scaling",
+        "choice": "Deploy as a single container on a modest VM (2 vCPU, 4 GB RAM) and rely on vertical scaling if needed",
+        "rationale": "Meets Q1 (≈100 concurrent users) and keeps deployment simple per Q3",
+        "requirements_addressed": [
+          "Q1"
+        ],
+        "trade_offs": "Limited horizontal scalability; future traffic spikes would require re‑architecting"
+      },
+      {
+        "category": "other",
+        "choice": "Create indexes on slot start time and on (slot_id) in the appointments table; cache static slot calendars in memory for the duration of a request",
+        "rationale": "Ensures slot search (F2) returns within 2 seconds under Q1 load (Q2)",
+        "requirements_addressed": [
+          "Q2",
+          "F2"
+        ],
+        "trade_offs": "Cache invalidation logic adds slight complexity; memory usage grows with slot count"
+      },
+      {
+        "category": "observability",
+        "choice": "Structured logging (JSON) and health‑check endpoint; optional Prometheus metrics",
+        "rationale": "Provides basic visibility for operations without heavy tooling, supporting Q3",
+        "requirements_addressed": [
+          "Q3"
+        ],
+        "trade_offs": "Limited out‑of‑the‑box alerting; requires manual dashboard setup"
+      },
+      {
+        "category": "deployment",
+        "choice": "Dockerize the whole application and run via Docker Compose on a single host",
+        "rationale": "Simplifies local development and production rollout for a small team",
+        "requirements_addressed": [
+          "Q3"
+        ],
+        "trade_offs": "Does not provide multi‑host orchestration; scaling beyond one host would need a new approach"
+      }
+    ],
+    "assumptions": [
+      "Team is comfortable with a single language stack (e.g., JavaScript/Node.js or Java/Spring).",
+      "A relational DB (PostgreSQL) is available and managed by the team or a managed cloud service.",
+      "Traffic will not exceed 200 concurrent users even during peak periods.",
+      "The clinic operates in a single time zone, so time‑zone handling is simple."
+    ],
+    "main_risks": [
+      "Incorrect transaction handling could still allow race conditions; thorough testing is required.",
+      "Vertical‑only scaling may become a bottleneck if usage grows faster than anticipated."
+    ],
+    "rejected_options": [
+      {
+        "option": "microservices",
+        "reason": "Introduces unnecessary operational complexity for a tiny clinic and conflicts with Q3 (ease of maintenance)."
+      },
+      {
+        "option": "event‑driven architecture",
+        "reason": "Adds latency and infrastructure overhead without clear benefit for simple booking logic."
+      },
+      {
+        "option": "serverless (FaaS)",
+        "reason": "Cold‑start latency and per‑invocation costs outweigh advantages given low, steady load."
+      }
+    ]
+  },
+  "evaluation": {
+    "coverage": {
+      "covered": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "Q1",
+        "Q2",
+        "Q3"
+      ],
+      "missing": [],
+      "unknown_refs": [],
+      "percent": 100.0
+    },
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A developer on a small team needs to modify booking rules or update dependencies without risking multi-service integration issues or complex deployment steps.",
+          "justification": "The architecture adopts a clear Modular Monolith pattern containing logical boundaries (Web UI, API, Auth, Booking, Data) within a single process. It uses Docker Compose for local development and simple single-host deployment, RESTful JSON APIs, and structured JSON logging. Trade-offs regarding single-host orchestration limits are explicitly acknowledged.",
+          "score": 5
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "The system experiences a peak load of 100 concurrent users accessing the application simultaneously.",
+          "justification": "The design explicitly targets the Q1 requirement of ~100 concurrent users (max anticipated peak of 200) by deploying a single container on a 2 vCPU, 4 GB RAM VM. It relies on vertical scaling and explicitly notes the trade-off that future traffic spikes beyond this capacity would require re-architecting for horizontal scalability.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "100 concurrent users search for available appointment slots simultaneously, expecting results within 2 seconds.",
+          "justification": "Performance for slot searches (Q2) is directly addressed through PostgreSQL indexing on slot start time and slot_id, alongside request-scoped in-memory caching. The trade-offs of memory consumption and cache invalidation complexity are explicitly recognized.",
+          "score": 5
+        },
+        {
+          "attribute": "security",
+          "scenario": "An unauthenticated user attempts to perform booking operations or access private user account data.",
+          "justification": "Security is addressed with explicit mechanisms: password hashing via bcrypt and stateless short-lived JWTs for REST API authorization. The trade-offs of token validation overhead and limited token revocation capabilities are explicitly stated.",
+          "score": 5
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "Two users simultaneously attempt to book the exact same appointment slot (F4 concurrency condition).",
+          "justification": "Data consistency (preventing double-booking) is enforced at the database level using PostgreSQL SERIALIZABLE isolation transactions combined with a UNIQUE constraint on (slot_id). The trade-off regarding potential throughput reduction under isolation lock contention is explicitly acknowledged. However, broad availability resilience (e.g., database backups or automatic multi-host failover) is not explicitly detailed.",
+          "score": 4
+        }
+      ],
+      "summary": "The proposed Modular Monolith architecture strongly aligns with the clinic's functional and non-functional requirements. It appropriately prioritizes operational simplicity, maintainability, and transactional data integrity for low concurrency (~100 users). All key architectural decisions include explicit technical mechanisms and trade-off analysis suited for a small development team."
+    }
+  },
+  "generation_stats": {
+    "seconds": 4.3,
+    "usage": {
+      "prompt_tokens": 1154,
+      "completion_tokens": 1560,
+      "total_tokens": 2714
+    }
+  },
+  "baseline": {
+    "text": "## 1. Overview  \n\nA **single‑clinic, appointment‑booking** system can be built as a **small, maintainable, and horizontally‑scalable monolith** that follows a classic **3‑tier (Presentation – Application – Data) architecture**.  \nThe design satisfies the functional requirements (account handling, slot view, booking/cancellation, double‑booking protection) while meeting the non‑functional goals (≈100 concurrent users, ≤2 s response, easy maintenance).\n\nBelow is a concise architecture proposal, the rationale for each decision, and the key implementation details you will need to get the system up and running quickly.\n\n---\n\n## 2. High‑Level Architecture Diagram  \n\n```\n+-------------------+        +----------------------+        +-------------------+\n|  Presentation UI  |  HTTPS|  API Gateway /       |  JDBC  |  Relational DB    |\n|  (Web / Mobile)  |<------>|  Load Balancer (LB) |<------>|  (PostgreSQL)    |\n+-------------------+        +----------------------+        +-------------------+\n                                   ^   ^   ^\n                                   |   |   |\n                                   |   |   +--- Cache (Redis) –‑> slot‑availability\n                                   |   +------- Session Store (Redis) –‑> JWT revocation list\n                                   +----------- Logging / Metrics (ELK / Prometheus)\n```\n\n*All components are **stateless** except the database and the caches, which makes horizontal scaling trivial.*\n\n---\n\n## 3. Component Breakdown  \n\n| Layer | Component | Responsibilities | Suggested Tech |\n|-------|-----------|------------------|----------------|\n| **Presentation** | **Web UI** (React / Vue / Svelte) | - Sign‑up / sign‑in <br>- Browse calendar view of slots <br>- Book / cancel <br>- Show status & errors | React + Vite, Material‑UI |\n| | **Mobile UI** (optional) | Same as web, packaged as PWA or native (React‑Native) | React‑Native |\n| **API Edge** | **Load Balancer / API Gateway** | - TLS termination <br>- Rate limiting (protect against brute‑force) <br>- Route to one or more app instances | Nginx or Traefik (Docker) |\n| **Application** | **RESTful Service (Monolith)** | - Authentication (JWT) <br>- Business logic (slot search, booking, cancellation) <br>- Validation & error handling <br>- Transaction management | Spring Boot (Java) **or** NestJS (Node/TS) – both give a clean layered structure |\n| | **Service Layer** | - Encapsulates core domain rules (e.g., “no double‑booking”) <br>- Calls Data Access Layer inside a DB transaction | Same code‑base as above |\n| | **Data Access Layer** | - CRUD on `users`, `appointments`, `slots` tables <br>- Uses an ORM (JPA/Hibernate or TypeORM) | PostgreSQL driver |\n| **Data** | **Relational DB** | - Persistent storage of accounts & bookings <br>- Strong ACID guarantees needed for double‑booking protection | PostgreSQL (13+) |\n| | **Cache** | - Fast read‑only view of *available* slots (updated on every booking/cancel) <br>- Short TTL (e.g., 30 s) to keep data fresh | Redis (single node is enough for 100 users) |\n| | **Session / Revocation Store** | - Store black‑listed JWT IDs for logout / password change | Redis (same instance) |\n| **Observability** | **Logging / Metrics** | - Centralised logs, request latency, DB query times | ELK stack (Elastic + Kibana) or Loki + Grafana |\n| | **Health‑check / Alerts** | - Liveness/readiness probes for containers | Prometheus + Alertmanager |\n\n---\n\n## 4. Data Model (simplified)\n\n```sql\n-- Users\nCREATE TABLE users (\n    id           BIGSERIAL PRIMARY KEY,\n    email        VARCHAR(255) UNIQUE NOT NULL,\n    password_hash TEXT NOT NULL,\n    created_at   TIMESTAMP NOT NULL DEFAULT now()\n);\n\n-- Slots (pre‑generated for each day, e.g., 15‑min blocks)\nCREATE TABLE slots (\n    id           BIGSERIAL PRIMARY KEY,\n    start_time   TIMESTAMP NOT NULL,\n    end_time     TIMESTAMP NOT NULL,\n    CONSTRAINT chk_slot_valid CHECK (end_time > start_time)\n);\n\n-- Appointments (a booking links a user to a slot)\nCREATE TABLE appointments (\n    id           BIGSERIAL PRIMARY KEY,\n    user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n    slot_id      BIGINT NOT NULL REFERENCES slots(id) ON DELETE RESTRICT,\n    created_at   TIMESTAMP NOT NULL DEFAULT now(),\n    cancelled_at TIMESTAMP,\n    CONSTRAINT uq_slot_one_booking UNIQUE (slot_id)   -- <-- prevents double‑booking\n);\n```\n\n*The `UNIQUE (slot_id)` constraint together with a **single DB transaction** guarantees that two concurrent requests cannot claim the same slot.*\n\n---\n\n## 5. Preventing Double‑Booking (F4)\n\n### 5.1. Transactional Approach (recommended)\n\n```java\n// Pseudocode (Spring Boot)\n@Transactional\npublic Appointment bookSlot(Long userId, Long slotId) {\n    // 1. Verify slot exists & is not already booked\n    if (appointmentRepo.existsBySlotId(slotId) && !appointmentRepo.isCancelled(slotId)) {\n        throw new SlotAlreadyBookedException();\n    }\n\n    // 2. Insert new appointment – DB will enforce UNIQUE(slot_id)\n    Appointment a = new Appointment(userId, slotId);\n    return appointmentRepo.save(a);\n}\n```\n\n*If two threads hit the method at the same time, one will commit first; the other will receive a `PSQLException` (unique‑constraint violation) and can be translated into a user‑friendly “slot already taken” response.*\n\n### 5.2. Optimistic Lock (optional)\n\nIf you decide to keep a `booked` flag on `slots`, add a `version` column and use **optimistic locking** (`@Version` in JPA). The DB constraint is still the safety net.\n\n### 5.3. Cache Invalidation\n\n- After a successful booking or cancellation, **publish an event** (e.g., via Redis Pub/Sub) that tells the cache to evict or refresh the affected slot entry.\n- The UI queries the cache first; a stale entry lives at most the TTL (30 s) which is acceptable for a small clinic.\n\n---\n\n## 6. Meeting the Non‑Functional Requirements  \n\n| Requirement | How the architecture satisfies it |\n|-------------|-----------------------------------|\n| **Q1 – ~100 concurrent users** | • Stateless app servers → can run **2‑3 instances** behind the LB. <br>• PostgreSQL can comfortably handle 100 active connections; use a connection pool (HikariCP) sized ~20‑30. |\n| **Q2 – Search ≤ 2 s** | • Slot list is cached in Redis → sub‑millisecond reads. <br>• If a cache miss occurs, a single DB query (`SELECT * FROM slots WHERE date = ? AND id NOT IN (SELECT slot_id FROM appointments WHERE cancelled_at IS NULL)`) runs in < 100 ms on typical hardware. <br>• All endpoints are short, synchronous REST calls; no heavy processing. |\n| **Q3 – Easy maintenance** | • **Monolith** → single code‑base, one CI pipeline, simple Docker compose for local dev. <br>• Clear **layered separation** (controller ↔ service ↔ repository) → new developers can locate logic quickly. <br>• Use **well‑known frameworks** (Spring Boot or NestJS) that provide out‑of‑the‑box DI, validation, testing utilities. <br>• Configuration via **environment variables**; no external service discovery needed. |\n\n---\n\n## 7. Deployment & Operations (Simple & Scalable)\n\n1. **Containerise** everything with Docker.  \n   - `clinic-web` (React) → Nginx static server.  \n   - `clinic-api` (Spring/Nest) → runs on JDK/Node base image.  \n   - `postgres` → official image, persisted volume.  \n   - `redis` → official image.  \n\n2. **Docker‑Compose** for local development / small‑scale production:\n\n```yaml\nversion: \"3.8\"\nservices:\n  web:\n    image: clinic-web:latest\n    ports: [\"80:80\"]\n    depends_on: [api]\n\n  api:\n    image: clinic-api:latest\n    environment:\n      - DB_URL=jdbc:postgresql://db:5432/clinic\n      - REDIS_HOST=redis\n      - JWT_SECRET=${JWT_SECRET}\n    ports: [\"8080:8080\"]\n    depends_on: [db, redis]\n\n  db:\n    image: postgres:15\n    environment:\n      POSTGRES_DB: clinic\n      POSTGRES_USER: clinic\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [\"db-data:/var/lib/postgresql/data\"]\n\n  redis:\n    image: redis:7\n    volumes: [\"redis-data:/data\"]\n\nvolumes:\n  db-data:\n  redis-data:\n```\n\n3. **Production** (optional) – run the same images on a small cloud VM or a Kubernetes cluster.  \n   - Deploy **2 replicas** of `clinic-api` behind an **Ingress** (NGINX) that also terminates TLS.  \n   - Use **Horizontal Pod Autoscaler** (min 1, max 4) based on CPU < 70 % to automatically handle spikes.  \n\n4. **CI/CD** – GitHub Actions / GitLab CI: build Docker images, run unit & integration tests, push to registry, deploy with `docker-compose up -d` or `kubectl apply`.\n\n5. **Observability** – Export Prometheus metrics (`/actuator/prometheus` for Spring, `@nestjs/terminus` for Nest). Log to stdout (captured by Docker) and ship to ELK or Loki.\n\n---\n\n## 8. Security Considerations  \n\n| Concern | Mitigation |\n|---------|------------|\n| **Authentication** | Store passwords with **bcrypt** (or Argon2). Issue **short‑lived JWTs** (15 min) + refresh token flow. |\n| **Authorization** | Endpoints check `userId` from JWT; only the owner can cancel their appointment. |\n| **Transport** | Enforce HTTPS at the load balancer. |\n| **Rate‑limiting** | Nginx/Traefik limit `/api/auth/login` to, e.g., 5 attempts per minute per IP. |\n| **Data Validation** | Use framework‑provided validation annotations (e.g., `@Valid`, `class-validator`). |\n| **SQL Injection** | All DB access via prepared statements/ORM – no raw string concatenation. |\n| **Cache Poisoning** | Do not store user‑controlled data in Redis keys; only slot IDs and simple flags. |\n\n---\n\n## 9. Maintenance Checklist (for the small team)\n\n| Area | Recommended Practices |\n|------|------------------------|\n| **Code** | • Follow **Clean Architecture**: Controllers → Services → Repositories. <br>• Write unit tests for service methods (booking logic). <br>• Integration tests using Testcontainers (Postgres + Redis). |\n| **Documentation** | • API spec in **OpenAPI/Swagger** (auto‑generated). <br>• README with `docker-compose up` steps. |\n| **Database Migrations** | Use **Flyway** (Java) or **Liquibase** – versioned SQL scripts. |\n| **Feature Flags** | Keep a small `features` table or use a library (e.g., Togglz) if future extensions are planned. |\n| **Backup** | Nightly PostgreSQL dump (`pg_dump`) to a remote bucket. |\n| **Monitoring** | Alert on: <br>• API latency > 2 s (average over 5 min). <br>• DB connection pool exhaustion. <br>• Redis memory > 80 %. |\n\n---\n\n## 10. Alternative (Micro‑service) Option – Why It’s Overkill Here  \n\n| Aspect | Monolith (recommended) | Micro‑service |\n|--------|------------------------|---------------|\n| **Complexity** | Low – one code base, single CI pipeline. | High – multiple repos, service discovery, inter‑service contracts. |\n| **Team size** | Fits a 2‑4 person team. | Needs dedicated devops & ops personnel. |\n| **Scalability** | Horizontal scaling of the API tier suffices for 100 users. | Over‑engineered for the load; adds latency. |\n| **Maintenance** | Easy – change a rule in one place. | Must coordinate versioning across services. |\n\nIf the clinic later adds **billing**, **reminders (SMS/Email)**, or **multiple locations**, you can extract those as independent services at that time. For now, keep it simple.\n\n---\n\n## 11. TL;DR – Architecture at a Glance  \n\n```\n[React SPA] --HTTPS--> [Nginx LB] --HTTP--> [Spring Boot / NestJS (stateless)]\n                                                   |\n                                                   |  (transaction)\n                                                   v\n                                            [PostgreSQL (ACID, UNIQUE slot_id)]\n                                                   ^\n                                                   |\n                                            [Redis (slot cache, JWT revocation)]\n```\n\n*All components are containerised, can be run locally with Docker‑Compose, and can be scaled horizontally with a load balancer for production.*\n\n---\n\n### Next Steps for Your Team  \n\n1. **Create a repo** with three directories: `frontend/`, `backend/`, `infra/`.  \n2. Scaffold the **backend** with Spring Initializr (or NestJS CLI) – include Web, JPA, Security, Validation, Flyway.  \n3. Scaffold the **frontend** with `create-react-app` (or Vite) and add a basic login + calendar view.  \n4. Write the **SQL schema** + Flyway migrations; add the `UNIQUE(slot_id)` constraint.  \n5. Implement **booking service** with the transactional pattern shown above.  \n6. Add **Redis caching** for `GET /slots?date=YYYY-MM-DD`.  \n7. Wire **Docker‑Compose**, run locally, verify the double‑booking test (two concurrent curl calls).  \n8. Add **unit + integration tests**, generate an OpenAPI spec, push to a CI pipeline.  \n\nFollowing this roadmap you’ll have a **production‑ready, maintainable appointment system** within a few days, and you’ll be ready to extend it later without a massive rewrite. Good luck!",
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A developer on a small team needs to add a new booking rule or update the database schema without introducing regression bugs or requiring complex infrastructure setup.",
+          "justification": "The architecture explicitly uses a modular 3-tier monolith pattern using familiar frameworks (Spring Boot/NestJS), Flyway DB migrations, auto-generated OpenAPI documentation, and local Docker-Compose setup. Section 10 explicitly acknowledges trade-offs between monolith simplicity and microservice complexity for a small team.",
+          "score": 5
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "Traffic increases to 100+ concurrent users attempting to browse and book appointments simultaneously.",
+          "justification": "The architecture addresses scaling by keeping the application tier completely stateless behind an Nginx/Traefik load balancer, using Redis for read caching, and configuring HikariCP connection pooling (20-30 connections) to safely handle PostgreSQL database connections under load.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "Under the expected load of ~100 concurrent users, a user submits a query to search available appointment slots and expects a response within 2 seconds.",
+          "justification": "The design addresses latency by serving available slot searches from a Redis cache (sub-millisecond reads) backed by a short 30-second TTL and event-driven invalidation via Redis Pub/Sub. Fallback DB queries are indexed and benchmarked to run in under 100ms, well below the 2-second limit.",
+          "score": 5
+        },
+        {
+          "attribute": "security",
+          "scenario": "An unauthenticated attacker attempts brute-force login requests and tries to manipulate or cancel another user's appointment.",
+          "justification": "The document specifies concrete security mechanisms: short-lived JWTs with Redis token revocation lists, bcrypt/Argon2 password hashing, rate limiting at Nginx (e.g., 5 login attempts/min), authorization checks ensuring users can only cancel their own bookings, HTTPS transport security, and ORM parameterized queries to prevent SQL injection.",
+          "score": 5
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "Two users attempt to book the exact same available appointment slot at the same time, or a container failure occurs.",
+          "justification": "The design prevents double-booking (F4) at the database layer using a `UNIQUE(slot_id)` constraint inside an ACID transaction, explicitly handling concurrent transaction failures via database exception translation. Data persistence is handled via Docker volumes and scheduled `pg_dump` backups, while container health checks and probes monitor app lifecycle.",
+          "score": 5
+        }
+      ],
+      "summary": "The proposed architecture is exceptionally well suited for the specified requirements. It chooses an appropriate monolith design pattern for a small clinic application, explicitly addressing double-booking prevention via DB constraints, sub-2 second performance via Redis caching, and maintainability via clear layering and Docker-based containerization."
+    }
+  },
+  "batch": {
+    "name": "booking_models",
+    "repeat": 2,
+    "scenario": "booking_basic"
+  }
+}

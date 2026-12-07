@@ -1,0 +1,233 @@
+{
+  "schema_version": 2,
+  "run_id": "20261207-171423-booking_resilient_v1-7951",
+  "created_at": "2026-12-07T17:14:23",
+  "demo_mode": false,
+  "settings": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "judge_provider": "gemini",
+    "judge_model": "gemini-3.5-flash",
+    "temperature": 0.7,
+    "temperature_applied": true
+  },
+  "requirements": {
+    "scenario_id": "booking_resilient_v1",
+    "scenario_label": "Online Booking System — Level 3: High load & resilience",
+    "complexity_level": "Level 3 — High load & resilience",
+    "is_modified_from_template": false,
+    "system_name": "Online Booking System",
+    "description": "The same appointment-booking application must support a much larger workload and recover from failures while preserving confirmed bookings. Functional behavior remains the same as the basic profile.",
+    "functional_requirements": [
+      "Users can create an account and sign in.",
+      "Users can view available appointment slots.",
+      "Users can book and cancel an appointment.",
+      "The system must prevent two users from booking the same slot."
+    ],
+    "non_functional_requirements": [
+      "Support up to 10,000 concurrent users under the target workload.",
+      "The 95th-percentile appointment-search response time should be below 300 ms under the target workload.",
+      "Monthly service availability should target 99.95%.",
+      "Concurrent booking requests must not result in the same appointment slot being confirmed for multiple users.",
+      "A single application-instance failure should not cause confirmed bookings to be lost.",
+      "After a major service failure, the recovery time objective is 15 minutes and the recovery point objective is 1 minute."
+    ]
+  },
+  "architecture": {
+    "name": "High-Availability Scalable Booking Architecture",
+    "style": "modular_monolith",
+    "summary": "A modular monolith application scaled horizontally behind a load balancer, backed by a primary-replica relational database with connection pooling and Redis caching to meet high concurrency, sub-300ms search latency, and strict data consistency requirements.",
+    "components": [
+      {
+        "name": "Load Balancer",
+        "responsibility": "Distributes incoming traffic across multiple application instances and handles SSL termination.",
+        "technology": "NGINX / Cloud Load Balancer"
+      },
+      {
+        "name": "Application Cluster",
+        "responsibility": "Hosts the modular monolith application handling user management, search, and booking logic across multiple stateless instances.",
+        "technology": "Node.js / Java Spring Boot"
+      },
+      {
+        "name": "Distributed Cache",
+        "responsibility": "Caches available appointment slots to ensure fast search response times.",
+        "technology": "Redis"
+      },
+      {
+        "name": "Relational Database Primary",
+        "responsibility": "Handles write operations, ACID transactions, and enforces uniqueness to prevent double booking.",
+        "technology": "PostgreSQL"
+      },
+      {
+        "name": "Relational Database Replica",
+        "responsibility": "Handles read-only queries for appointment searches to offload the primary database.",
+        "technology": "PostgreSQL Replica"
+      }
+    ],
+    "decisions": [
+      {
+        "category": "scaling",
+        "choice": "Horizontal scaling of stateless application instances behind a load balancer",
+        "rationale": "Supports the high concurrency requirement of up to 10,000 concurrent users by distributing the request load.",
+        "requirements_addressed": [
+          "Q1"
+        ],
+        "trade_offs": "Increases infrastructure complexity compared to a single server setup."
+      },
+      {
+        "category": "data_management",
+        "choice": "Database read replicas and Redis caching for available slots",
+        "rationale": "Offloads read queries from the primary database and caches slot availability to achieve the 95th-percentile search response time below 300 ms.",
+        "requirements_addressed": [
+          "Q2"
+        ],
+        "trade_offs": "Introduces potential replication lag, requiring careful cache invalidation strategies."
+      },
+      {
+        "category": "resilience",
+        "choice": "Multi-instance deployment with automated health checks and automatic failover database replication",
+        "rationale": "Ensures that a single application-instance failure does not cause downtime or loss of confirmed bookings, and meets high availability and RTO/RPO targets.",
+        "requirements_addressed": [
+          "Q3",
+          "Q5",
+          "Q6"
+        ],
+        "trade_offs": "Higher operational overhead and costs for maintaining standby replicas and automated failover."
+      },
+      {
+        "category": "consistency",
+        "choice": "Database-level unique constraints and pessimistic/optimistic locking within ACID transactions",
+        "rationale": "Guarantees that concurrent booking requests cannot result in the same slot being confirmed for multiple users, preserving booking integrity.",
+        "requirements_addressed": [
+          "F4",
+          "Q4"
+        ],
+        "trade_offs": "Potential lock contention under extremely high write concurrency for the same slot."
+      }
+    ],
+    "assumptions": [
+      "Cloud infrastructure is utilized providing automated database backups and snapshot capabilities to satisfy the RPO of 1 minute and RTO of 15 minutes.",
+      "The core functional requirements (F1-F4) are fully encapsulated within the modules of the application."
+    ],
+    "main_risks": [
+      "Database lock contention if many users attempt to book the exact same popular slot simultaneously.",
+      "Cache inconsistency if slot updates fail to invalidate Redis entries correctly."
+    ],
+    "rejected_options": [
+      {
+        "option": "Distributed Microservices",
+        "reason": "Adds unnecessary network latency and operational complexity that hinders meeting the strict search latency and availability targets without added benefit over a modular monolith at this scale."
+      },
+      {
+        "option": "Serverless Functions",
+        "reason": "Cold starts and connection management limitations make maintaining consistent sub-300ms search times and strict transactional locking more difficult."
+      }
+    ]
+  },
+  "evaluation": {
+    "coverage": {
+      "covered": [
+        "F4",
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q6"
+      ],
+      "missing": [
+        "F1",
+        "F2",
+        "F3"
+      ],
+      "unknown_refs": [],
+      "percent": 70.0
+    },
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A developer needs to modify the booking workflow logic without introducing regressions in the user authentication or search modules.",
+          "justification": "Maintainability is not explicitly mentioned in the non-functional requirements, so it is evaluated against general good practice. The architecture chooses a modular monolith style to encapsulate domain logic (F1-F4). However, specific guidelines regarding module decoupling, testing strategy, or enforcement of module boundaries are omitted.",
+          "score": 3
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "The system experiences a load spike of up to 10,000 concurrent users placing search and booking requests simultaneously.",
+          "justification": "The architecture explicitly addresses high concurrency by deploying stateless application instances scaled horizontally behind a NGINX/Cloud Load Balancer, while offloading search reads to PostgreSQL replicas and Redis cache. It explicitly acknowledges the trade-off of increased infrastructure complexity.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "Under a peak workload of 10,000 concurrent users, a user submits an appointment search query and expects results within 300 ms at p95.",
+          "justification": "Performance for slot search is directly addressed using a Redis distributed cache and PostgreSQL read replicas to offload search traffic from the primary write database. The trade-off regarding potential replication lag and cache invalidation strategies is explicitly acknowledged.",
+          "score": 5
+        },
+        {
+          "attribute": "security",
+          "scenario": "An unauthorized client attempts to access user accounts or tamper with booking transactions over the network.",
+          "justification": "Security is evaluated against general good practice as it is not explicitly defined in the NFRs beyond F1. While SSL termination at the Load Balancer is mentioned, concrete security mechanisms such as authentication protocols (e.g., JWT, OAuth2), authorization/RBAC policies, input sanitization, or encryption at rest are missing.",
+          "score": 2
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "An application instance crashes or the primary database experiences a failure during peak booking activity, requiring recovery within RTO of 15 minutes, RPO of 1 minute, 99.95% availability, and zero duplicate bookings.",
+          "justification": "Reliability (availability, consistency, recovery) is thoroughly addressed. Consistency and double-booking prevention rely on PostgreSQL ACID transactions, pessimistic/optimistic locking, and unique constraints. Application fault tolerance is ensured via stateless instances behind health-checked load balancers, and database recovery relies on automated failover replicas and cloud backups. Operational complexity and lock contention trade-offs are explicitly acknowledged.",
+          "score": 5
+        }
+      ],
+      "summary": "The High-Availability Scalable Booking Architecture strongly addresses scalability, performance, and reliability using stateless horizontal scaling, Redis caching, PostgreSQL read replicas, and ACID locking mechanisms, along with explicit trade-off acknowledgments. Maintainability is partially addressed via the modular monolith structure, while security is weakly specified beyond SSL termination."
+    }
+  },
+  "generation_stats": {
+    "seconds": 42.0,
+    "usage": {
+      "prompt_tokens": 1164,
+      "completion_tokens": 997,
+      "total_tokens": 2161
+    }
+  },
+  "baseline": {
+    "text": "To meet the demands of supporting 10,000 concurrent users, ensuring sub-300ms search response times, guaranteeing 99.95% availability, and strictly preventing double-booking (race conditions) under failure scenarios, we propose a **Scalable, High-Availability N-Tier Web Architecture** utilizing a load balancer, stateless application services, a distributed caching layer, and a strongly-consistent transactional relational database.\n\n---\n\n### 1. High-Level Architecture Diagram\n\n```text\n       [ Users (Web / Mobile) ]\n                  │\n                  ▼\n       [ Global Load Balancer ] (e.g., AWS ALB / Cloudflare)\n                  │\n         ┌────────┴────────┐\n         ▼                 ▼\n   [ App Server 1 ]   [ App Server 2 ]  (Stateless Cluster, Auto-scaling)\n         │                 │\n         ├─────────────────┼──────────────────┐\n         ▼                 ▼                  ▼\n   [ Distributed Cache ] [ Primary DB ] ◄─── [ Read Replica ]\n      (Redis Cluster)     (PostgreSQL)        (PostgreSQL)\n         │                 │\n         └────────┬────────┘\n                  ▼\n       [ Object Storage / Backups ] (WAL logs every minute)\n```\n\n---\n\n### 2. Component Breakdown & Responsibilities\n\n*   **Load Balancer (ALB / Reverse Proxy):** Distributes incoming traffic evenly across multiple application instances (Q1). Performs health checks to automatically route traffic away from failing nodes.\n*   **Application Servers (Stateless):** A cluster of containerized application instances (e.g., Node.js, Go, or Java/Spring Boot) handling F1, F2, and F3. Because they are stateless, any server can handle any user request, allowing for horizontal auto-scaling.\n*   **Distributed Cache (Redis Cluster):** \n    *   Caches available appointment slots (F2) to offload the database and easily meet the <300ms latency requirement (Q2).\n    *   Provides distributed locking mechanisms (e.g., Redlock) or atomic operations to help coordinate rapid slot-checking and preliminary booking states.\n*   **Primary Relational Database (e.g., PostgreSQL with Multi-AZ deployment):** \n    *   Stores user credentials, confirmed bookings, and the master state of appointment slots.\n    *   Enforces strict ACID compliance, foreign keys, and unique constraints to satisfy Q4 (preventing double-booking).\n*   **Read Replicas:** Scale read-heavy operations like viewing available slots (F2) and user dashboards, keeping load off the primary database.\n\n---\n\n### 3. Addressing Non-Functional Requirements (NFRs)\n\n#### Q1: Support 10,000 Concurrent Users\n*   **Horizontal Scalability:** The stateless application tier sits behind an auto-scaling group. As concurrent users increase, the load balancer spins up additional application containers.\n*   **Connection Pooling:** Application servers use connection pools to manage database connections efficiently without exhausting database limits.\n\n#### Q2: 95th-Percentile Search Response Time < 300 ms\n*   **Caching Strategy:** Available appointment slots are cached in Redis. When users search for slots (F2), the request hits the Redis cluster rather than executing expensive SQL queries on the database, ensuring response times well below 100ms.\n*   **Database Indexing:** Indexes are placed on date, time, and status columns for fallback queries.\n\n#### Q3: Monthly Availability of 99.95% (approx. 21.9 minutes of downtime/month)\n*   **Redundancy:** No single point of failure (SPOF). Multiple application nodes run across different availability zones (AZs).\n*   **Database Failover:** The primary database is deployed in a Multi-AZ configuration with automatic failover (typically taking < 30 seconds).\n\n#### Q4: Prevent Double-Booking (Concurrency Control)\nTo guarantee that two users cannot book the same slot simultaneously, we use a **Database-Level Pessimistic Locking / Unique Constraint** strategy:\n1.  **Transaction Isolation:** When a booking request (F3) is received, the application opens a database transaction with `SERIALIZABLE` or `REPEATABLE READ` isolation.\n2.  **Row-Level Locking (`SELECT ... FOR UPDATE`):** The system locks the specific appointment slot row in the database.\n3.  **Unique Constraint / Status Check:** The transaction explicitly checks if `status == 'AVAILABLE'`. If true, it updates the status to `BOOKED` and writes the user ID. If another concurrent transaction tries to read or update that same row, it is blocked until the first transaction commits or rolls back, at which point it sees the slot is no longer available and fails gracefully.\n\n#### Q5: Single Instance Failure Resilience (No Loss of Confirmed Bookings)\n*   Because application servers are stateless, if one crashes, the load balancer instantly routes traffic to healthy instances.\n*   Confirmed bookings are immediately committed to the persistent Primary Database (which uses replicated storage across multiple availability zones), ensuring zero data loss for confirmed appointments during application crashes.\n\n#### Q6: RTO = 15 minutes, RPO = 1 minute\n*   **Recovery Point Objective (RPO) = 1 minute:** Continuous archiving of Write-Ahead Logs (WAL) is shipped to durable cloud storage (e.g., AWS S3) every 60 seconds. In a catastrophic database failure, data can be restored up to the last completed minute.\n*   **Recovery Time Objective (RTO) = 15 minutes:** Infrastructure-as-Code (IaC) templates and automated recovery scripts allow automated provisioning of a new database instance and restoration from the latest snapshot/WAL logs within a 15-minute window.",
+    "judge": {
+      "scores": [
+        {
+          "attribute": "maintainability",
+          "scenario": "A software engineer needs to deploy updates to the booking service or modify infrastructure configurations without causing system downtime.",
+          "justification": "Assessed against general good practice since maintainability is not explicitly stated in the NFRs. The architecture utilizes containerized stateless application servers and Infrastructure-as-Code (IaC) templates, which facilitate consistent deployments and automated provisioning. However, specific details regarding internal code modularity, service boundaries, testing strategy, and CI/CD pipelines are not described.",
+          "score": 3
+        },
+        {
+          "attribute": "scalability",
+          "scenario": "The system experiences a spike in load reaching 10,000 concurrent users searching for and booking appointments simultaneously.",
+          "justification": "The architecture directly addresses requirement Q1 by employing stateless application servers in an auto-scaling group behind a global load balancer. It offloads read pressure from the database via a Redis caching cluster and PostgreSQL read replicas, while utilizing database connection pooling to efficiently manage connection scaling.",
+          "score": 5
+        },
+        {
+          "attribute": "performance",
+          "scenario": "A user executes an appointment search query during peak traffic hours, expecting a response within 300 ms at the 95th percentile.",
+          "justification": "The architecture explicitly targets Q2 by caching available appointment slots in a Redis Cluster, serving read requests under 100 ms. Fallback database queries are optimized using specific indexes on date, time, and status columns, alongside read replicas to separate read traffic from writes.",
+          "score": 4
+        },
+        {
+          "attribute": "security",
+          "scenario": "An attacker attempts to intercept user credentials during authentication or perform unauthorized booking operations.",
+          "justification": "Assessed against general good practice beyond functional account creation (F1). The architecture mentions storing user credentials in PostgreSQL and deploying an ALB/Cloudflare entry point, but lacks essential security mechanisms such as password hashing algorithms, transport-layer encryption (TLS/HTTPS), token-based authentication/authorization, data encryption at rest, or network segmentation (VPC).",
+          "score": 2
+        },
+        {
+          "attribute": "reliability",
+          "scenario": "A primary database instance fails, or two users attempt to book the same appointment slot at the exact same millisecond.",
+          "justification": "The architecture provides explicit mechanisms for all reliability NFRs (Q3-Q6): 99.95% availability is achieved via Multi-AZ app/DB deployments with automatic failover (<30s); double-booking (Q4) is strictly prevented via DB row-level pessimistic locking (`SELECT ... FOR UPDATE`) and serializable isolation; stateless app servers ensure zero loss of confirmed bookings during single-instance crashes (Q5); continuous WAL shipping to S3 every 60 seconds satisfies RPO = 1 min, and IaC-automated restore scripts achieve RTO = 15 min (Q6).",
+          "score": 5
+        }
+      ],
+      "summary": "The proposed architecture strongly addresses scalability, performance, and reliability with concrete, highly detailed mechanisms tailored to the requirements (auto-scaling, Redis caching, pessimistic DB locking for concurrency control, Multi-AZ failover, and continuous WAL log shipping). Maintainability is partially addressed through containerization and IaC. Security is weak, as critical security mechanisms like payload encryption, password hashing, and authentication standards are missing."
+    }
+  },
+  "batch": {
+    "name": "booking_models",
+    "repeat": 2,
+    "scenario": "booking_resilient"
+  }
+}

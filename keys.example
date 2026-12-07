@@ -1,0 +1,11 @@
+# Copy this file to `keys` (no extension) and fill in the keys you have.
+# One NAME=value per line. Lines starting with # are ignored. Never share the real file.
+
+GEMINI_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+MISTRAL_API_KEY=
+
+# Paid, only for the final runs:
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=

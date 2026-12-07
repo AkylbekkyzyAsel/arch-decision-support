@@ -1,0 +1,10 @@
+{
+  "name": "demo_check",
+  "_comment": "Free, no API: checks that the batch setup works. Results are synthetic; never report them.",
+  "judge": {"provider": "demo", "model": "demo"},
+  "generators": [{"provider": "demo", "model": "demo"}],
+  "scenarios": ["booking_basic", "booking_growth", "booking_resilient", "scenarios/booking_basic_users_5000.json"],
+  "repeats": 2,
+  "temperature": 0.7,
+  "baseline": true
+}
